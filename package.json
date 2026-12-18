@@ -1,0 +1,63 @@
+{
+  "name": "pi-feishu-bridge-plus",
+  "version": "0.8.77-plus.1",
+  "private": true,
+  "description": "Feishu/Lark bridge for the Pi coding agent — chat with Pi from Feishu or Lark",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi",
+    "feishu",
+    "lark",
+    "extension"
+  ],
+  "homepage": "https://github.com/asker9527/pi-feishu-bridge-plus#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/asker9527/pi-feishu-bridge-plus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/asker9527/pi-feishu-bridge-plus/issues"
+  },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@janvitos/pi-plan-build": "0.1.120",
+    "typescript": "^5.9.2",
+    "@types/node": "^24.3.0",
+    "@types/qrcode-terminal": "^0.12.2"
+  },
+  "exports": {
+    "./pi": "./src/adapters/pi/index.ts"
+  },
+  "files": [
+    "src",
+    ".pi/extensions/feishu",
+    "extras",
+    "patches",
+    "scripts",
+    "assets"
+  ],
+  "pi": {
+    "extensions": [
+      "./.pi/extensions/feishu/index.ts"
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test:plan": "node --experimental-transform-types tests/feishu-plan.mjs",
+    "test": "node --experimental-strip-types --import ./test/register.mjs --test test/*.test.mjs test/*.test.ts"
+  }
+}

@@ -1,0 +1,141 @@
+/**
+ * Agent Runtime 解耦层：
+ * 飞书公共代码只依赖本文件的 ConversationRuntime 接口与公共类型，
+ * 只服务 Pi 一个 Agent Runtime（本仓不做多 Agent 适配）。
+ * Pi 的具体实现位于 src/adapters/pi/ 下。
+ */
+import type { FeishuImageInput } from "./attachments.ts";
+import type { ResumeScope, ResumeSessionPage } from "./cards.ts";
+import type { ReplyCardSink } from "./reply-card.ts";
+import type { ThinkingStatus } from "./thinking.ts";
+
+/** 平台无关的模型信息（由各 Runtime 转换而来，禁止原生 Model 对象泄漏到飞书层）。 */
+export type RuntimeModel = {
+  provider: string;
+  id: string;
+  name?: string;
+  /** 该模型是否支持图片输入 */
+  supportsImage?: boolean;
+};
+
+/** 会话运行状态（/status 命令使用）。 */
+export type ConversationStatus = {
+  cwd: string;
+  hasActiveRun: boolean;
+  activeStopped: boolean;
+};
+
+/** 上下文占用信息（/status 命令使用）。 */
+export type ContextUsage = {
+  tokens: number | null;
+  contextWindow: number | null;
+  percent: number | null;
+};
+
+export type StopConversationResult =
+  | {
+      status: "stopped";
+      message: string;
+      body: string;
+      /** 停止时的过程清单；卡片回调要把同样的内容放回响应卡，否则清单会被刷没 */
+      progress?: string;
+    }
+  | { status: "not_running"; message: string }
+  | { status: "stale"; message: string }
+  | { status: "failed"; message: string };
+
+/**
+ * /compact 的结果（平台无关）：成功只带 token 数字，失败/拒绝必须带可读原因。
+ * - compacted：Pi 原生压缩完成（历史保留，仅模型上下文变短）
+ * - busy：正在生成回复，拒绝压缩（Pi 的 compact 会中止当前轮且不会续跑）
+ * - no_session：当前会话还没有任何内容，无可压缩
+ * - nothing：Pi 认为会话太小 / 刚压缩过，没有可压缩的历史
+ * - failed：具体失败原因（provider 报错文本等），绝不裸抛
+ */
+export type CompactConversationResult =
+  | {
+      status: "compacted";
+      tokensBefore: number;
+      estimatedTokensAfter: number | null;
+      /** 用户附带的压缩重点（原样回显在结果卡里） */
+      instructions?: string;
+    }
+  | { status: "busy"; message: string }
+  | { status: "no_session"; message: string }
+  | { status: "nothing"; message: string }
+  | { status: "failed"; message: string };
+
+export type ConversationTimeouts = {
+  /** Seconds before a long-running turn sends a non-fatal notice (0 disables). */
+  promptNotifySec?: number;
+  /** Hard prompt timeout in seconds; 0 waits indefinitely. */
+  promptTimeoutSec?: number;
+};
+
+/**
+ * 飞书消息处理器与卡片回调依赖的 Runtime 能力面。
+ * 一个飞书会话 key 对应一个 Runtime 内部会话；
+ * key 之外的内部状态（会话句柄、模型、工作区）由实现自行管理。
+ */
+export interface ConversationRuntime {
+  prompt(
+    key: string,
+    userText: string,
+    onReply: (text: string) => Promise<void>,
+    onDelta?: (delta: string) => void,
+  ): Promise<void>;
+
+  promptWithImages(
+    key: string,
+    userText: string,
+    images: FeishuImageInput[],
+    onReply: (text: string) => Promise<void>,
+    status?: ReplyCardSink,
+    onDelta?: (delta: string) => void,
+    directPlanCommand?: boolean,
+  ): Promise<void>;
+
+  /** 供 /status 使用 */
+  getStatus(key: string): ConversationStatus;
+
+  getActualModel(key: string): Promise<string>;
+
+  getThinkingStatus(key: string): Promise<ThinkingStatus>;
+
+  getContextStatus(key: string): Promise<ContextUsage | null>;
+
+  stopConversation(key: string, onReply: (text: string) => Promise<void>, runId?: string): Promise<StopConversationResult>;
+
+  /**
+   * 用 Pi 自带的会话压缩（AgentSession.compact）压缩当前 key 对应的会话。
+   * 只压缩该 key 自己的会话（多会话隔离）；正在生成时拒绝（busy），
+   * 因为 Pi 的 compact 会先 abort 当前轮且不会自动续跑。
+   */
+  compactConversation(key: string, customInstructions?: string): Promise<CompactConversationResult>;
+
+  newConversation(key: string, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  renameConversation?(key: string, title: string | undefined, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  listResumeSessions(key: string, scope: ResumeScope, page: number): Promise<ResumeSessionPage>;
+
+  /**
+   * 切换到历史会话。sessionRef 是不透明引用（来自 listResumeSessions 的 item.path），
+   * 具体含义（Pi 会话文件路径）由实现解释。
+   */
+  resumeConversation(key: string, sessionRef: string, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  selectModel(key: string, provider: string, modelId: string, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  selectThinkingLevel(key: string, level: string, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  getWorkspace(key: string): string;
+
+  switchWorkspace(key: string, workspaceInput: string | undefined, onReply: (text: string) => Promise<void>): Promise<void>;
+
+  getAvailableModels(): Promise<RuntimeModel[]>;
+
+  getSelectedModel(key: string): Promise<RuntimeModel | undefined>;
+
+  resetMemory(): void;
+}

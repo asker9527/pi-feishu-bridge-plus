@@ -1,0 +1,49 @@
+diff --git a/index.ts b/index.ts
+index 57f32e7..98e8700 100644
+--- a/index.ts
++++ b/index.ts
+@@ -464,6 +464,7 @@ export default function planBuildModes(pi: ExtensionAPI): void {
+ 		}
+ 		composer.update(ctx);
+ 		persist();
++		if (ctx.mode === "rpc") ctx.ui.setStatus("pi-plan-build:mode", selectedMode);
+ 	}
+ 
+ 	function displayInspection(ctx: ExtensionContext, markdown: string): void {
+@@ -1341,7 +1342,7 @@ export default function planBuildModes(pi: ExtensionAPI): void {
+ 		lastSnapshot = JSON.stringify(stateData());
+ 	}
+ 
+-	pi.on("session_tree", (_event, ctx) => {
++	function restoreBranch(ctx: ExtensionContext) {
+ 		const raw = latestPlanState(ctx.sessionManager.getBranch());
+ 		composer.removePanel();
+ 		freshImplementationRequest = undefined;
+@@ -1357,6 +1358,19 @@ export default function planBuildModes(pi: ExtensionAPI): void {
+ 		applyTools(selectedMode);
+ 		composer.update(ctx);
+ 		if (plans.execution) composer.ensurePanel();
++	}
++	pi.on("session_tree", (_event, ctx) => restoreBranch(ctx));
++
++	// The trusted workspace bridge publishes only completed RPC turns for this session.
++	pi.events.on("feishu:plan-snapshot", (payload) => {
++		const ctx = currentContext;
++		if (!ctx || ctx.mode !== "tui" || !ctx.isIdle() || pendingMode || !ctx.isProjectTrusted()) return;
++		const raw = payload as StoredState;
++		if (raw?.version !== STATE_VERSION || raw.planSessionId !== ctx.sessionManager.getSessionId() || !decodeModeState(raw)) return;
++		restoreCollection(raw, sequence => inspectPlanFile(planPathFor(sequence, ctx)));
++		pi.appendEntry(STATE_TYPE, raw);
++		restoreBranch(ctx);
++		ctx.ui.notify(`飞书计划已同步 · ${selectedMode === "plan" ? "Plan" : "Build"}`, "info");
+ 	});
+ 
+ 	pi.on("session_start", async (event, ctx) => {
+@@ -1411,6 +1425,7 @@ export default function planBuildModes(pi: ExtensionAPI): void {
+ 		applyTools(selectedMode);
+ 		composer.mount(ctx, extractPromptHistory(ctx.sessionManager.getBranch()));
+ 		composer.update(ctx);
++		if (ctx.mode === "rpc") ctx.ui.setStatus("pi-plan-build:mode", selectedMode);
+ 	});
+ 
+ 	pi.on("session_shutdown", async (_event, ctx) => {
